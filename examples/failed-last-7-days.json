@@ -1,0 +1,8 @@
+// Tasks that ran in the last 7 days and failed.
+// Drag this file onto Run-TaskFinder.bat to run it.
+{
+  "ServerListPath": "servers.txt",
+  "LastResult": ["Failed"],
+  "RanWithinDays": 7,
+  "OpenResults": true
+}

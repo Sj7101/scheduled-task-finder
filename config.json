@@ -1,0 +1,114 @@
+// =====================================================================================
+//  SCHEDULED TASK FINDER - SETTINGS
+//
+//  How to use: change the settings below, save, then double-click Run-TaskFinder.bat
+//
+//  Rules for editing this file:
+//    - Lines starting with // are notes. They are ignored.
+//    - Text goes in "double quotes".               Example:  "RunAs": "svc_zlreport",
+//    - A list goes in [square brackets].           Example:  "TaskName": ["ZL", "Vault"],
+//    - Leave a setting empty ("" or []) to not use it.
+//    - true / false have NO quotes.                Example:  "FromAD": false,
+//    - Backslashes are fine as-is:                 Example:  "RunAs": "CORP\svc_zl",
+//    - Every line except the last setting ends with a comma.
+// =====================================================================================
+{
+  // ----------------------------------------------------------------------------------
+  //  STEP 1 - WHICH SERVERS TO CHECK  (fill in only ONE of these three)
+  // ----------------------------------------------------------------------------------
+
+  // A text file with one server name per line (in the same folder as this file).
+  "ServerListPath": "servers.txt",
+
+  // ...OR type the servers right here instead, e.g. ["SRV01", "SRV02"]
+  "ComputerName": [],
+
+  // ...OR set to true to check every enabled server in Active Directory.
+  "FromAD": false,
+  // (optional, with FromAD) only look in this AD folder, e.g. "OU=Servers,DC=corp,DC=local"
+  "ADSearchBase": "",
+
+
+  // ----------------------------------------------------------------------------------
+  //  STEP 2 - WHAT TO LOOK FOR
+  //  A task is reported only if it matches EVERY setting you fill in.
+  //  If a setting has several values, the task only needs to match ONE of them.
+  //  Leave everything empty to list every task on every server.
+  // ----------------------------------------------------------------------------------
+
+  // Task name or folder CONTAINS this.          e.g. ["ZL"]  or  ["Backup", "Report"]
+  "TaskName": [],
+
+  // The account the task runs as CONTAINS this. e.g. ["svc_zlreport"]  or  ["SYSTEM"]
+  "RunAs": [],
+
+  // Who created the task.                       e.g. ["jsmith"]
+  "Author": [],
+
+  // The program/script the task runs.           e.g. ["*.bat", "*.ps1"]  or  ["D:\Scripts"]
+  "Command": [],
+
+  // When the task runs. Pick from:
+  //   "Scheduled" (any time-based schedule), "Daily", "Weekly", "Monthly", "Once",
+  //   "Boot", "Logon", "Event", "Idle", "None" (no trigger at all)
+  "TriggerType": [],
+
+  // Pick from: "Enabled", "Disabled", "Running"
+  "State": [],
+
+  // How the last run went. Pick from: "Success", "Failed", "NeverRun"
+  "LastResult": [],
+
+  // Only tasks that ran in the last N days (0 = don't care).
+  "RanWithinDays": 0,
+
+  // Only tasks that have NOT run in the last N days (0 = don't care). Good for finding dead tasks.
+  "NotRunInDays": 0,
+
+  // Words to look for INSIDE the task and INSIDE the scripts it runs (.bat, .ps1, etc.).
+  // Slower, because it opens the script files.   e.g. ["ZL Vault Space Report"]
+  "Text": [],
+
+  // Match upper/lower case exactly for Text (true/false).
+  "CaseSensitive": false,
+
+
+  // ----------------------------------------------------------------------------------
+  //  STEP 3 - RESULTS
+  // ----------------------------------------------------------------------------------
+
+  // Short name for this search; used in the results folder name, e.g. "zl-tasks"
+  "RunName": "",
+
+  // Where results are saved. A new dated folder is made inside it for every run.
+  "OutputDir": "Results",
+
+  // Open the results folder automatically when finished.
+  "OpenResults": true,
+
+
+  // ----------------------------------------------------------------------------------
+  //  ADVANCED - you normally don't need to change anything below this line
+  // ----------------------------------------------------------------------------------
+
+  // Treat Text as a regular expression, e.g. "\bZL\b" = ZL as a whole word.
+  "Regex": false,
+
+  // Also include Windows' own built-in tasks (there are hundreds per server).
+  "IncludeMicrosoftTasks": false,
+
+  // With Text: also search script files on these drives, even ones no task uses. Much slower.
+  "DeepScan": false,
+  "DeepScanDrives": ["C", "D", "E"],
+  "DeepScanDepth": 4,
+  "DeepScanMaxFiles": 20000,
+
+  // How many levels of "script calls another script" to follow.
+  "MaxDepth": 3,
+
+  // How many servers to check at the same time.
+  "Throttle": 48,
+
+  // Give up on a single server after this many seconds.
+  "TimeoutSeconds": 300
+}

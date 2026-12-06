@@ -1,0 +1,6 @@
+// No filters: lists every (non-Microsoft) scheduled task on every server.
+// Drag this file onto Run-TaskFinder.bat to run it.
+{
+  "ServerListPath": "servers.txt",
+  "OpenResults": true
+}

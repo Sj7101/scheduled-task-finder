@@ -1,0 +1,9 @@
+// Enabled tasks that run on a time schedule and launch a .bat, .cmd or .ps1 script.
+// Drag this file onto Run-TaskFinder.bat to run it.
+{
+  "ServerListPath": "servers.txt",
+  "TriggerType": ["Scheduled"],
+  "State": ["Enabled"],
+  "Command": ["*.bat", "*.cmd", "*.ps1"],
+  "OpenResults": true
+}

@@ -1,0 +1,7 @@
+// Every task with "ZL" in its name or folder.
+// Drag this file onto Run-TaskFinder.bat to run it.
+{
+  "ServerListPath": "servers.txt",
+  "TaskName": ["ZL"],
+  "OpenResults": true
+}

@@ -1,0 +1,8 @@
+// Finds whatever sends the "ZL Vault Space Report" email.
+// Drag this file onto Run-TaskFinder.bat to run it.
+// Settings not listed here use their normal defaults. Servers come from servers.txt.
+{
+  "ServerListPath": "servers.txt",
+  "Text": ["ZL Vault Space Report"],
+  "OpenResults": true
+}

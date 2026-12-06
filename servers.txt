@@ -1,0 +1,7 @@
+# Put one server name per line below. Lines starting with # are ignored.
+# You can paste a column straight out of Excel.
+#
+# Example:
+# SRV-APP01
+# SRV-APP02.corp.local
+
