@@ -93,6 +93,9 @@ param(
     [switch]$Regex,
     [switch]$CaseSensitive,
     [int]$MaxDepth = 3,
+    [switch]$FolderScan,
+    [int]$FolderScanMaxFiles = 200,
+    [string[]]$ScanExtensions = @('bat', 'cmd', 'ps1', 'psm1', 'vbs', 'vbe', 'wsf', 'py', 'pl', 'sql', 'ini', 'cfg', 'config', 'txt', 'xml', 'json'),
     [switch]$DeepScan,
     [string[]]$DeepScanDrives = @('C', 'D', 'E'),
     [int]$DeepScanDepth = 4,
@@ -155,7 +158,7 @@ function Resolve-UserPath([string]$Path, [string[]]$Bases) {
 $settingNames = @(
     'ServerListPath', 'ComputerName', 'FromAD', 'ADSearchBase',
     'TaskName', 'RunAs', 'Author', 'Command', 'TriggerType', 'State', 'LastResult', 'RanWithinDays', 'NotRunInDays',
-    'Text', 'Regex', 'CaseSensitive', 'MaxDepth', 'DeepScan', 'DeepScanDrives', 'DeepScanDepth', 'DeepScanMaxFiles',
+    'Text', 'Regex', 'CaseSensitive', 'MaxDepth', 'FolderScan', 'FolderScanMaxFiles', 'ScanExtensions', 'DeepScan', 'DeepScanDrives', 'DeepScanDepth', 'DeepScanMaxFiles',
     'IncludeMicrosoftTasks', 'Throttle', 'TimeoutSeconds', 'OutputDir', 'RunName', 'OpenResults'
 )
 $serverSettings = 'ServerListPath', 'ComputerName', 'FromAD', 'ADSearchBase'
@@ -289,6 +292,9 @@ if ($Text) {
     }
 }
 if ($Throttle -lt 1) { $Throttle = 1 }
+# FolderScan is on unless turned off on the command line or in the config
+if (-not $PSBoundParameters.ContainsKey('FolderScan') -and -not $fromConfig.FolderScan) { $FolderScan = $true }
+$ScanExtensions = @($ScanExtensions | ForEach-Object { "$_".Trim().TrimStart('*', '.') } | Where-Object { $_ })
 
 # ================================================================ output folder
 if (-not $OutputDir) { $OutputDir = Join-Path $scriptDir 'Results' }
@@ -328,6 +334,7 @@ if ($Text) {
     if ($CaseSensitive) { $how += 'case-sensitive' }
     $howText = if ($how) { " ($($how -join ', '))" } else { '' }
     $plan += "the text $(Format-Values $Text)$howText appears in the task or in the scripts it runs"
+    if ($FolderScan) { $plan[-1] += ",`n        or in any $($ScanExtensions -join '/') file in the same folder as those scripts" }
 }
 
 Write-Host ''
@@ -343,6 +350,10 @@ if ($plan.Count) {
     Write-Host 'Report tasks where: (no filters set - EVERY task will be listed)' -ForegroundColor Yellow
 }
 if ($IncludeMicrosoftTasks) { Write-Host 'Including built-in Microsoft tasks.' } else { Write-Host 'Skipping built-in Microsoft tasks.' }
+if ($Text -and ($TaskName -or $TriggerType)) {
+    Write-Host 'Tip: TaskName/TriggerType are checked BEFORE the text. If you don''t know what the task is called,' -ForegroundColor Yellow
+    Write-Host '     leave them empty so a task with an unexpected name (e.g. "vmon") isn''t skipped.' -ForegroundColor Yellow
+}
 if ($DeepScan -and $Text) { Write-Host "Also searching script files on drives $($DeepScanDrives -join ', ') (DeepScan - slower)." }
 if ($DeepScan -and -not $Text) { Write-Host 'DeepScan is on but Text is empty, so DeepScan will be skipped.' -ForegroundColor Yellow }
 Write-Host "Results folder   : $OutputDir"
@@ -371,7 +382,10 @@ $cfg = @{
     Regex            = [bool]$Regex
     CaseSensitive    = [bool]$CaseSensitive
     MaxDepth         = $MaxDepth
-    DeepScan         = [bool]($DeepScan -and $Text)
+    FolderScan       = [bool]$FolderScan
+    FolderScanMaxFiles = $FolderScanMaxFiles
+    ScanExtensions   = @($ScanExtensions)
+    DeepScan        = [bool]($DeepScan -and $Text)
     DeepScanDrives   = @($DeepScanDrives | ForEach-Object { $_.TrimEnd(':', '\', '$') })
     DeepScanDepth    = $DeepScanDepth
     DeepScanMaxFiles = $DeepScanMaxFiles
@@ -444,12 +458,45 @@ $worker = {
     $rxQuoted = [regex]::new('"([^"\r\n]+?\.(?:' + $refExt + '))"', 'IgnoreCase')
     $rxBare   = [regex]::new('([^\s"''<>|&=,;()]+\.(?:' + $refExt + '))(?!\w)', 'IgnoreCase')
     $fileCache = @{}   # unc -> @{ Exists; Note; Hits; Children }
+    $dirCache  = @{}   # unc folder -> files in it worth searching
+    $scanExtRx = '(?i)^\.(' + ((@($Cfg.ScanExtensions) | ForEach-Object { [regex]::Escape($_) }) -join '|') + ')$'
+    # Folders never swept by FolderScan: drive roots, top-level system folders, anything under \Windows
+    $skipDirRx = '(?i)^\\\\[^\\]+\\[a-z]\$(\\(Program Files|Program Files \(x86\)|ProgramData|Users))?\\?$|^\\\\[^\\]+\\[a-z]\$\\Windows(\\|$)'
+
+    # Variables set inside a script, so "%LOGDIR%\x.txt" or "$dir\x.txt" can be followed:
+    #   cmd:  set NAME=value / set "NAME=value"      PowerShell:  $name = "value" / $env:NAME = 'value'
+    $rxCmdSet = [regex]::new('(?im)^\s*@?set\s+"?(?<n>[A-Za-z_][\w.-]*)=(?<v>[^"\r\n]*)"?\s*$')
+    $rxPsSet  = [regex]::new('(?im)^\s*\$(?:env:)?(?<n>[A-Za-z_]\w*)\s*=\s*(?<q>["''])(?<v>[^"''\r\n]+)\k<q>')
+    function Expand-ScriptVars([string]$c) {
+        $vars = @{}
+        foreach ($m in $rxCmdSet.Matches($c)) { $v = $m.Groups['v'].Value.Trim(); if ($v) { $vars[$m.Groups['n'].Value] = $v } }
+        foreach ($m in $rxPsSet.Matches($c))  { $vars[$m.Groups['n'].Value] = $m.Groups['v'].Value.Trim() }
+        if ($vars.Count -eq 0) { return $c }
+        for ($pass = 0; $pass -lt 3; $pass++) {   # a few passes for variables built from other variables
+            foreach ($k in @($vars.Keys)) {
+                $e = [regex]::Escape($k)
+                $c = [regex]::Replace($c, "%$e%|\`$\{$e\}|\`$(?:env:)?$e\b", $vars[$k].Replace('$', '$$'), 'IgnoreCase')
+            }
+        }
+        $c
+    }
+
+    function Get-FolderFiles([string]$dir) {
+        if ($dirCache.ContainsKey($dir)) { return $dirCache[$dir] }
+        $list = @(Get-ChildItem -LiteralPath $dir -File -Force -ErrorAction SilentlyContinue |
+            Where-Object { $_.Extension -match $scanExtRx -and $_.Length -le $Cfg.MaxTextBytes } |
+            Select-Object -First $Cfg.FolderScanMaxFiles | ForEach-Object { $_.FullName })
+        $dirCache[$dir] = $list
+        $list
+    }
 
     function Get-Refs([string]$t) {
         $set = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
         if (-not $t) { return @() }
         foreach ($m in $rxQuoted.Matches($t)) { [void]$set.Add($m.Groups[1].Value) }
-        foreach ($m in $rxBare.Matches($t))   { [void]$set.Add($m.Groups[1].Value) }
+        # Blank out quoted paths first, or "C:\Program Files\X\a.ps1" also yields the bogus fragment "Files\X\a.ps1"
+        $rest = $rxQuoted.Replace($t, ' ')
+        foreach ($m in $rxBare.Matches($rest)) { [void]$set.Add($m.Groups[1].Value) }
         @($set) | Select-Object -First 40
     }
     function Resolve-Ref([string]$ref, [string]$baseDir) {
@@ -505,7 +552,7 @@ $worker = {
                     }
                 }
                 $baseDir = [IO.Path]::GetDirectoryName($local.Trim('"'))
-                $res.Children = @(foreach ($ref in (Get-Refs $content)) { $c = Resolve-Ref $ref $baseDir; if ($c) { $c } })
+                $res.Children = @(foreach ($ref in (Get-Refs (Expand-ScriptVars $content))) { $c = Resolve-Ref $ref $baseDir; if ($c) { $c } })
             }
         } catch { $res.Note = "Read failed: $($_.Exception.Message)" }
         $res.Hits = $hits.ToArray()
@@ -651,6 +698,21 @@ $worker = {
                         if ($local) { Search-FileTree $local 0 $seen $evidence 'task action' $t.Path $true }
                     }
                 }
+                # FolderScan: also search the other files sitting next to the task's scripts and in its
+                # working folder (lists, templates, message text), even if no script names them clearly.
+                if ($Cfg.FolderScan) {
+                    $dirs = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+                    foreach ($f in @($seen)) {
+                        if ($fileCache.ContainsKey($f) -and $fileCache[$f].Exists) { [void]$dirs.Add([IO.Path]::GetDirectoryName($f)) }
+                    }
+                    foreach ($w in $workDirs) { $u = ConvertTo-Unc $w; if ($u) { [void]$dirs.Add($u.TrimEnd('\')) } }
+                    foreach ($d in $dirs) {
+                        if ($d -match $skipDirRx) { continue }
+                        foreach ($f in (Get-FolderFiles $d)) {
+                            Search-FileTree $f $Cfg.MaxDepth $seen $evidence 'same folder as the task''s script' $t.Path $false
+                        }
+                    }
+                }
             }
             if ($evidence.Count -eq 0) { return }
         }
@@ -713,7 +775,7 @@ $worker = {
         # Optional: script files no task points to
         $deepCount = 0
         if ($Cfg.DeepScan -and $smbOk) {
-            $deepExt = '^\.(bat|cmd|ps1|psm1|vbs|vbe|wsf|py|pl|sql|ini|cfg|config)$'
+            $deepExt = $scanExtRx
             $skipTop = '^(Windows|Windows\.old|Program Files|Program Files \(x86\)|ProgramData|Users|\$Recycle\.Bin|System Volume Information|Recovery|PerfLogs|Config\.Msi|MSOCache)$'
             $deepEvidence = New-Object System.Collections.Generic.List[object]
             $seen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
@@ -814,13 +876,36 @@ try {
 
     $taskCols = 'Server', 'TaskPath', 'TaskName', 'Enabled', 'State', 'RunAs', 'LogonType', 'Author', 'Triggers',
                 'LastRun', 'LastResult', 'NextRun', 'Actions', 'WorkingDir'
+    # ---- link results to the other tasks that use the same folder (one job is often split over several tasks)
+    $invByServer = @{}
+    foreach ($row in @($all | Where-Object RecordType -eq 'Task')) {
+        if (-not $invByServer.ContainsKey($row.Server)) { $invByServer[$row.Server] = New-Object System.Collections.Generic.List[object] }
+        $invByServer[$row.Server].Add($row)
+    }
+    function Get-TasksUsingFolder([string]$Server, [string]$UncFile) {
+        if ($UncFile -notmatch '^\\\\[^\\]+\\([A-Za-z])\$\\(.+)\\[^\\]+$') { return @() }
+        $dir = "$($matches[1]):\$($matches[2])"
+        if (-not $invByServer.ContainsKey($Server)) { return @() }
+        $rx = [regex]::new([regex]::Escape($dir) + '(\\|"|''|\s|$)', 'IgnoreCase')
+        @($invByServer[$Server] | Where-Object { $rx.IsMatch("$($_.Actions) || $($_.WorkingDir)") } | ForEach-Object { $_.TaskPath })
+    }
+    $evidenceRows = @($all | Where-Object RecordType -eq 'Evidence')
+    foreach ($e in $evidenceRows) {
+        $e | Add-Member -NotePropertyName TasksUsingFolder -NotePropertyValue ((Get-TasksUsingFolder $e.Server $e.File | Select-Object -Unique) -join ' | ') -Force
+    }
     $matchRows = @($all | Where-Object RecordType -eq 'Match' | Sort-Object Server, TaskPath)
-    $matchRows | Select-Object ($taskCols + 'MatchedText') | Export-Csv (Join-Path $OutputDir 'Matches.csv') -NoTypeInformation
+    foreach ($m in $matchRows) {
+        $related = @($evidenceRows | Where-Object { $_.Server -eq $m.Server -and $_.TaskPath -eq $m.TaskPath } |
+            ForEach-Object { Get-TasksUsingFolder $m.Server $_.File } | Where-Object { $_ -ne $m.TaskPath } | Select-Object -Unique)
+        $m | Add-Member -NotePropertyName RelatedTasks -NotePropertyValue ($related -join ' | ') -Force
+        if ($related) { Write-Host ("[LINK ] {0}  {1}  also see: {2}" -f $m.Server, $m.TaskPath, ($related -join ', ')) -ForegroundColor Cyan }
+    }
+    $matchRows | Select-Object ($taskCols + 'MatchedText', 'RelatedTasks') | Export-Csv (Join-Path $OutputDir 'Matches.csv') -NoTypeInformation
     $all | Where-Object RecordType -eq 'Task' | Sort-Object Server, TaskPath | Select-Object $taskCols |
         Export-Csv (Join-Path $OutputDir 'TaskInventory.csv') -NoTypeInformation
     if ($Text) {
-        $all | Where-Object RecordType -eq 'Evidence' | Sort-Object Server, TaskPath, File, LineNo |
-            Select-Object Server, TaskPath, File, LineNo, Pattern, Text, Via |
+        $evidenceRows | Sort-Object Server, TaskPath, File, LineNo |
+            Select-Object Server, TaskPath, File, LineNo, Pattern, Text, Via, TasksUsingFolder |
             Export-Csv (Join-Path $OutputDir 'Evidence.csv') -NoTypeInformation
     }
     $all | Where-Object { $_.RecordType -in 'Error', 'Info' } | Select-Object Server, RecordType, TaskPath, File, Note |
@@ -850,4 +935,4 @@ try {
     if ($OpenResults) { try { Invoke-Item -LiteralPath $OutputDir } catch {} }
 }
 
-if ($PassThru) { $matchRows | Select-Object ($taskCols + 'MatchedText') }
+if ($PassThru) { $matchRows | Select-Object ($taskCols + 'MatchedText', 'RelatedTasks') }

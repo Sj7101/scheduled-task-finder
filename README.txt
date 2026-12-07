@@ -56,6 +56,20 @@ If "Servers NOT checked" is more than 0 at the end, those servers were skipped (
 firewall, or no permission). They are listed in ServerStatus.csv.
 
 
+FINDING A TASK WHEN YOU ONLY KNOW SOME WORDS (e.g. an email subject)
+--------------------------------------------------------------------
+  - Put the words in "Text" and leave TaskName and TriggerType EMPTY. Name filters run first,
+    so a task with an unexpected name (e.g. "vmon") is thrown out before its files are read.
+  - Use rare words: a file name from the email attachment, the sender address, a server name
+    in the body. Rare words find the right file; common ones (like "ZL") match everything.
+  - FolderScan (on by default) also searches the other files in the task's script folder, so
+    words kept in a separate .txt next to the script are found.
+  - Matches.csv has a RelatedTasks column: other tasks on that server that use the same folder.
+    One job is often split into several tasks (e.g. "vmon" and "vmon send message").
+  - Still nothing? Turn on DeepScan to search script/text files no task points to. In
+    Evidence.csv, TasksUsingFolder shows which tasks use the folder each file was found in.
+
+
 HOW THE FILTERS COMBINE
 -----------------------
 A task is listed only if it matches EVERY setting you filled in.

@@ -72,6 +72,11 @@
   // Match upper/lower case exactly for Text (true/false).
   "CaseSensitive": false,
 
+  // With Text: also search the OTHER files sitting in the same folder as the task's scripts
+  // (message text, server lists, settings). Catches setups where the words you're looking for
+  // are in a .txt file that the script uses in a way this tool can't follow.
+  "FolderScan": true,
+
 
   // ----------------------------------------------------------------------------------
   //  STEP 3 - RESULTS
@@ -102,6 +107,12 @@
   "DeepScanDrives": ["C", "D", "E"],
   "DeepScanDepth": 4,
   "DeepScanMaxFiles": 20000,
+
+  // File types opened by FolderScan and DeepScan.
+  "ScanExtensions": ["bat", "cmd", "ps1", "psm1", "vbs", "vbe", "wsf", "py", "pl", "sql", "ini", "cfg", "config", "txt", "xml", "json"],
+
+  // FolderScan looks at no more than this many files per folder.
+  "FolderScanMaxFiles": 200,
 
   // How many levels of "script calls another script" to follow.
   "MaxDepth": 3,
